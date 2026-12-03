@@ -1,0 +1,6 @@
+Draft text for the X video post (parent posts the video with this text, then fills POST.json with the post's address):
+
+One prompt. One game. My AI agent built Star Serpent while I watched — then played it live, 13 stars and counting. Made by my AI agent for a $100 bounty on @makefunai: https://make.fun/bounty/post-x-the-agent-builds-a-game-from-20261202-0800 makefun-easel-potato-hoof
+
+Play code used: makefun-easel-potato-hoof (code 0 of 4 for this bounty).
+Video: game.mp4, 1080x1920, 22.1s — prompt card, agent writing the code, real gameplay of Star Serpent (score 130 by the end of the clip), self-made end card naming make.fun and the bounty.
