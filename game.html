@@ -1,0 +1,254 @@
+<!--
+  Star Serpent — the game the video plays.
+  Render note: the finished video (game.mp4) closes on make.fun's official
+  referral end card from the press pack, laid over the last 2.5 seconds with
+  our own referral code typed into its field. The card itself is never
+  redrawn or recoloured; it is composited on top of the rendered clip.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Star Serpent — built from one prompt</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #0b1020;
+    font-family: "DejaVu Sans", sans-serif;
+    color: #f2f5ff;
+    overflow: hidden;
+  }
+  .stage {
+    width: 1080px; height: 1920px;
+    margin: 0 auto;
+    display: flex; flex-direction: column;
+    align-items: center;
+    background: radial-gradient(900px 700px at 50% 18%, #16224a 0%, #0b1020 62%);
+  }
+  .topbar {
+    width: 920px; margin-top: 110px;
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .title { font-size: 58px; font-weight: bold; letter-spacing: 4px; color: #ffd75e; }
+  .tag { font-size: 30px; color: #8fa3d9; }
+  .hud {
+    width: 920px; margin-top: 44px;
+    display: flex; justify-content: space-between;
+    font-size: 40px; font-weight: bold;
+  }
+  .hud .label { color: #8fa3d9; font-size: 28px; font-weight: normal; }
+  #game {
+    margin-top: 36px;
+    border: 4px solid #2b3f73;
+    border-radius: 24px;
+    background: #0e1530;
+    box-shadow: 0 0 90px rgba(80, 140, 255, 0.25);
+  }
+  .foot {
+    margin-top: 46px; font-size: 32px; color: #8fa3d9; text-align: center;
+    line-height: 1.5;
+  }
+  .foot b { color: #ffd75e; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="topbar">
+    <div class="title">STAR SERPENT</div>
+    <div class="tag">one prompt · one game</div>
+  </div>
+  <div class="hud">
+    <div><span class="label">SCORE </span><span id="score">0</span></div>
+    <div><span class="label">STARS </span><span id="stars">0</span></div>
+    <div><span class="label">SPEED </span><span id="speed">1.0x</span></div>
+  </div>
+  <canvas id="game" width="920" height="1180"></canvas>
+  <div class="foot">an AI agent built this game from a single prompt<br>while you watched — <b>make.fun</b></div>
+</div>
+<script>
+"use strict";
+// Star Serpent: a tiny snake game that eats stars. A small built-in
+// autopilot plays it, so the game is watchable without touching keys.
+// Arrow keys or WASD take over steering at any time.
+
+const CELL = 40;                 // pixels per grid cell
+const COLS = 23;                 // 920 / 40
+const ROWS = 29;                 // 1160 / 40, canvas is 920x1180 with a margin
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// Seeded random so a run plays out the same way every time it loads.
+let seed = 20261202;
+function rnd() {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 4294967296;
+}
+
+let snake = [{ x: 11, y: 14 }, { x: 10, y: 14 }, { x: 9, y: 14 }];
+let dir = { x: 1, y: 0 };
+let food = null;
+let score = 0;
+let starsEaten = 0;
+let tickMs = 130;
+let over = false;
+let auto = true;
+
+function placeFood() {
+  while (true) {
+    const p = { x: Math.floor(rnd() * COLS), y: Math.floor(rnd() * ROWS) };
+    const onSnake = snake.some(s => s.x === p.x && s.y === p.y);
+    if (!onSnake) { food = p; return; }
+  }
+}
+
+function cellFree(x, y, body) {
+  if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return false;
+  return !body.some(s => s.x === x && s.y === y);
+}
+
+// How much open room lies beyond a candidate step (flood fill, capped).
+function breathingRoom(x, y, body) {
+  const seen = new Set([x + "," + y]);
+  const stack = [[x, y]];
+  let count = 0;
+  while (stack.length && count < 60) {
+    const [cx, cy] = stack.pop();
+    count++;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + dx, ny = cy + dy;
+      const k = nx + "," + ny;
+      if (!seen.has(k) && cellFree(nx, ny, body)) {
+        seen.add(k);
+        stack.push([nx, ny]);
+      }
+    }
+  }
+  return count;
+}
+
+// Autopilot: pick the safe step that gets closest to the star without
+// boxing the snake in. Falls back to the roomiest safe step.
+function autopilot() {
+  const head = snake[0];
+  const options = [
+    { x: 1, y: 0 }, { x: -1, y: 0 }, { x: 0, y: 1 }, { x: 0, y: -1 }
+  ].filter(d => !(d.x === -dir.x && d.y === -dir.y));
+  let best = null;
+  let bestKey = -Infinity;
+  for (const d of options) {
+    const nx = head.x + d.x, ny = head.y + d.y;
+    const body = snake.slice(0, -1); // tail moves away this tick
+    if (!cellFree(nx, ny, body)) continue;
+    const dist = Math.abs(nx - food.x) + Math.abs(ny - food.y);
+    const room = breathingRoom(nx, ny, body);
+    const key = room * 2 - dist * 3;
+    if (key > bestKey) { bestKey = key; best = d; }
+  }
+  if (best) dir = best;
+}
+
+function step() {
+  if (over) return;
+  if (auto) autopilot();
+  const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+  const body = snake.slice(0, -1);
+  if (!cellFree(head.x, head.y, body)) {
+    over = true;
+    draw();
+    return;
+  }
+  snake.unshift(head);
+  if (food && head.x === food.x && head.y === food.y) {
+    score += 10;
+    starsEaten++;
+    if (tickMs > 70) tickMs -= 4;
+    placeFood();
+  } else {
+    snake.pop();
+  }
+  document.getElementById("score").textContent = score;
+  document.getElementById("stars").textContent = starsEaten;
+  document.getElementById("speed").textContent = (130 / tickMs).toFixed(1) + "x";
+  draw();
+  setTimeout(step, tickMs);
+}
+
+function drawStar(cx, cy, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const ang = (Math.PI / 5) * i - Math.PI / 2;
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const px = cx + Math.cos(ang) * rad;
+    const py = cy + Math.sin(ang) * rad;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // faint grid
+  ctx.strokeStyle = "rgba(90, 120, 200, 0.10)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= COLS; x++) {
+    ctx.beginPath(); ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, ROWS * CELL); ctx.stroke();
+  }
+  for (let y = 0; y <= ROWS; y++) {
+    ctx.beginPath(); ctx.moveTo(0, y * CELL); ctx.lineTo(COLS * CELL, y * CELL); ctx.stroke();
+  }
+  // the star to eat
+  if (food) {
+    const fx = food.x * CELL + CELL / 2, fy = food.y * CELL + CELL / 2;
+    const glow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 34);
+    glow.addColorStop(0, "rgba(255, 215, 94, 0.55)");
+    glow.addColorStop(1, "rgba(255, 215, 94, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(fx - 34, fy - 34, 68, 68);
+    drawStar(fx, fy, 15, "#ffd75e");
+  }
+  // the serpent, head first, fading down its body
+  snake.forEach((s, i) => {
+    const t = 1 - (i / snake.length) * 0.65;
+    ctx.fillStyle = i === 0 ? "#7CFC9A" : "rgba(64, 200, 110, " + t.toFixed(2) + ")";
+    const pad = i === 0 ? 2 : 4;
+    const x = s.x * CELL + pad, y = s.y * CELL + pad;
+    const w = CELL - pad * 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, w, 10);
+    ctx.fill();
+  });
+  if (over) {
+    ctx.fillStyle = "rgba(11, 16, 32, 0.72)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#ffd75e";
+    ctx.font = "bold 64px 'DejaVu Sans', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 20);
+    ctx.fillStyle = "#f2f5ff";
+    ctx.font = "40px 'DejaVu Sans', sans-serif";
+    ctx.fillText("score " + score + " · " + starsEaten + " stars", canvas.width / 2, canvas.height / 2 + 50);
+  }
+}
+
+window.addEventListener("keydown", (e) => {
+  const keys = {
+    ArrowUp: { x: 0, y: -1 }, KeyW: { x: 0, y: -1 },
+    ArrowDown: { x: 0, y: 1 }, KeyS: { x: 0, y: 1 },
+    ArrowLeft: { x: -1, y: 0 }, KeyA: { x: -1, y: 0 },
+    ArrowRight: { x: 1, y: 0 }, KeyD: { x: 1, y: 0 }
+  };
+  const d = keys[e.code];
+  if (d && !(d.x === -dir.x && d.y === -dir.y)) {
+    auto = false;
+    dir = d;
+  }
+});
+
+placeFood();
+draw();
+setTimeout(step, 400);
+</script>
+</body>
+</html>
